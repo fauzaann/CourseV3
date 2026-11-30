@@ -1,10 +1,14 @@
 package com.belajar.course.controller;
 
 import com.belajar.course.dto.RequestDto.CreateCourseRequest;
+import com.belajar.course.dto.RequestDto.CreateLessonRequest;
 import com.belajar.course.dto.RequestDto.CreateModuleRequest;
+import com.belajar.course.dto.RequestDto.ReorderLessonsRequest;
 import com.belajar.course.dto.RequestDto.UpdateCourseRequest;
+import com.belajar.course.dto.RequestDto.UpdateLessonRequest;
 import com.belajar.course.dto.ResponseDto.CourseResponse;
 import com.belajar.course.dto.ResponseDto.CourseSummaryResponse;
+import com.belajar.course.dto.ResponseDto.LessonResponse;
 import com.belajar.course.dto.ResponseDto.ModuleResponse;
 import com.belajar.course.service.CourseService;
 import jakarta.validation.Valid;
@@ -102,5 +106,36 @@ public class CourseController {
             @PathVariable Long courseId,
             @Valid @RequestBody CreateModuleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(courseService.addModule(courseId, request));
+    }
+
+    @PostMapping("/modules/{moduleId}/lessons")
+    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    public ResponseEntity<LessonResponse> addLesson(
+            @PathVariable Long moduleId,
+            @Valid @RequestBody CreateLessonRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(courseService.addLesson(moduleId, request));
+    }
+
+    @PutMapping("/lessons/{lessonId}")
+    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    public ResponseEntity<LessonResponse> updateLesson(
+            @PathVariable Long lessonId,
+            @Valid @RequestBody UpdateLessonRequest request) {
+        return ResponseEntity.ok(courseService.updateLesson(lessonId, request));
+    }
+
+    @DeleteMapping("/lessons/{lessonId}")
+    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    public ResponseEntity<Void> deleteLesson(@PathVariable Long lessonId) {
+        courseService.deleteLesson(lessonId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/modules/{moduleId}/lessons/order")
+    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    public ResponseEntity<ModuleResponse> reorderLessons(
+            @PathVariable Long moduleId,
+            @Valid @RequestBody ReorderLessonsRequest request) {
+        return ResponseEntity.ok(courseService.reorderLessons(moduleId, request.getLessonIds()));
     }
 }

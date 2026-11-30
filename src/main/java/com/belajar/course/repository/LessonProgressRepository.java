@@ -12,4 +12,5 @@ public interface LessonProgressRepository extends JpaRepository<LessonProgress, 
     Optional<LessonProgress> findByEnrollmentIdAndLessonId(Long enrollmentId, Long lessonId);
     boolean existsByEnrollmentIdAndLessonIdAndCompletedTrue(Long enrollmentId, Long lessonId);
     long countByEnrollmentIdAndCompletedTrue(Long enrollmentId);
+    void deleteByLessonId(Long lessonId);
 }

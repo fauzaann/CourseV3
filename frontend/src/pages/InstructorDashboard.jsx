@@ -96,8 +96,19 @@ export function CourseForm({ course, onClose, onSaved, notify }) {
 export function ModuleManager({ course, onClose, notify }) {
   const [modules, setModules] = useState(course.modules || []);
   const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [addingModule, setAddingModule] = useState(false);
+  const [savingLesson, setSavingLesson] = useState(false);
+  const [reorderingModuleId, setReorderingModuleId] = useState(null);
+  const [lessonEditor, setLessonEditor] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  async function reloadModules() {
+    const details = await API.getCourse(course.id);
+    const updatedModules = details.modules || [];
+    setModules(updatedModules);
+    return updatedModules;
+  }
+
   useEffect(() => {
     let active = true;
     API.getCourse(course.id)
@@ -109,18 +120,170 @@ export function ModuleManager({ course, onClose, notify }) {
 
   async function addModule(event) {
     event.preventDefault();
-    setBusy(true);
+    setAddingModule(true);
     try {
       const created = await API.addModule(course.id, { title, orderIndex: modules.length + 1 });
       setModules((current) => [...current, created]);
       setTitle('');
       notify('Modul ditambahkan.');
     } catch (e) { notify(e.message); }
-    finally { setBusy(false); }
+    finally { setAddingModule(false); }
   }
+
+  async function saveLesson(data) {
+    const { module, lesson } = lessonEditor;
+    setSavingLesson(true);
+    try {
+      const currentModule = modules.find((item) => item.id === module.id);
+      const orderIndex = lesson?.orderIndex || (currentModule?.lessons?.length || 0) + 1;
+      if (lesson) {
+        await API.updateLesson(lesson.id, { ...data, orderIndex });
+        notify('Materi diperbarui.');
+      } else {
+        await API.addLesson(module.id, { ...data, orderIndex });
+        notify('Materi ditambahkan.');
+      }
+      setLessonEditor(null);
+      await reloadModules();
+    } catch (e) { notify(e.message); }
+    finally { setSavingLesson(false); }
+  }
+
+  async function moveLesson(module, lessonIndex, offset) {
+    const lessons = [...(module.lessons || [])]
+      .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    const targetIndex = lessonIndex + offset;
+    if (targetIndex < 0 || targetIndex >= lessons.length) return;
+    [lessons[lessonIndex], lessons[targetIndex]] = [lessons[targetIndex], lessons[lessonIndex]];
+
+    setReorderingModuleId(module.id);
+    try {
+      const updatedModule = await API.reorderLessons(module.id, lessons.map((lesson) => lesson.id));
+      setModules((current) => current.map((item) =>
+        item.id === updatedModule.id ? updatedModule : item
+      ));
+      notify('Urutan materi diperbarui.');
+    } catch (e) { notify(e.message); }
+    finally { setReorderingModuleId(null); }
+  }
+
+  async function deleteLesson(lesson) {
+    if (!window.confirm(`Hapus materi "${lesson.title}"? Progres materi ini juga akan dihapus.`)) return;
+    try {
+      await API.deleteLesson(lesson.id);
+      notify('Materi dihapus.');
+      await reloadModules();
+    } catch (e) { notify(e.message); }
+  }
+
   return <Modal title={`Modul — ${course.title}`} onClose={onClose}>
-    <div className="module-list">{loading ? <Loading /> : modules.map((module) => <div className="module-item" key={module.id}><strong>{module.title}</strong><small>{module.lessons?.length || 0} materi</small></div>)}</div>
-    <p className="muted">Pengelolaan lesson belum tersedia di API backend.</p>
-    <form className="inline-form" onSubmit={addModule}><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nama modul baru" required /><button className="button button-primary" disabled={busy}>Tambah</button></form>
+    {lessonEditor ? (
+      <LessonEditor
+        key={`${lessonEditor.module.id}-${lessonEditor.lesson?.id || 'new'}`}
+        lesson={lessonEditor.lesson}
+        busy={savingLesson}
+        onCancel={() => setLessonEditor(null)}
+        onSave={saveLesson}
+      />
+    ) : (
+      <>
+        <div className="module-list">
+          {loading ? <Loading /> : modules.length ? modules.map((module) => {
+            const lessons = [...(module.lessons || [])]
+              .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+            const reordering = reorderingModuleId === module.id;
+            return <section className="module-section" key={module.id}>
+              <header className="module-section-heading">
+                <div><strong>{module.title}</strong><small>{lessons.length} materi</small></div>
+                <button
+                  className="button button-outline button-small"
+                  onClick={() => setLessonEditor({ module, lesson: null })}
+                >
+                  + Tambah materi
+                </button>
+              </header>
+              {lessons.length ? <div className="managed-lesson-list">
+                {lessons.map((lesson, index) => <article className="managed-lesson" key={lesson.id}>
+                  <span className="managed-lesson-order">{index + 1}</span>
+                  <div className="managed-lesson-info">
+                    <strong>{lesson.title}</strong>
+                    <small>{lesson.type || 'ARTICLE'}{lesson.durationMinutes ? ` · ${lesson.durationMinutes} menit` : ''}</small>
+                  </div>
+                  <div className="managed-lesson-actions">
+                    <button className="text-button" disabled={reordering || index === 0} aria-label={`Pindahkan ${lesson.title} ke atas`} onClick={() => moveLesson(module, index, -1)}>↑</button>
+                    <button className="text-button" disabled={reordering || index === lessons.length - 1} aria-label={`Pindahkan ${lesson.title} ke bawah`} onClick={() => moveLesson(module, index, 1)}>↓</button>
+                    <button className="text-button" onClick={() => setLessonEditor({ module, lesson })}>Edit</button>
+                    <button className="danger-link" onClick={() => deleteLesson(lesson)}>Hapus</button>
+                  </div>
+                </article>)}
+              </div> : <p className="muted module-empty">Belum ada materi di modul ini.</p>}
+            </section>;
+          }) : <p className="muted">Belum ada modul. Tambahkan modul untuk mulai mengelola materi.</p>}
+        </div>
+        <form className="inline-form" onSubmit={addModule}>
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nama modul baru" required />
+          <button className="button button-primary" disabled={addingModule}>{addingModule ? 'Menambahkan...' : 'Tambah modul'}</button>
+        </form>
+      </>
+    )}
   </Modal>;
+}
+
+function LessonEditor({ lesson, busy, onCancel, onSave }) {
+  const [form, setForm] = useState({
+    title: lesson?.title || '',
+    type: lesson?.type || 'ARTICLE',
+    content: lesson?.content || '',
+    videoUrl: lesson?.videoUrl || '',
+    fileUrl: lesson?.fileUrl || '',
+    durationMinutes: lesson?.durationMinutes || ''
+  });
+
+  function update(event) {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    onSave({
+      ...form,
+      videoUrl: form.videoUrl.trim() || null,
+      fileUrl: form.fileUrl.trim() || null,
+      durationMinutes: form.durationMinutes === '' ? null : Number(form.durationMinutes)
+    });
+  }
+
+  return <section className="lesson-editor">
+    <h3>{lesson ? 'Edit materi' : 'Tambah materi'}</h3>
+    <form className="form-stack" onSubmit={submit}>
+      <Field label="Judul materi">
+        <input name="title" value={form.title} onChange={update} required />
+      </Field>
+      <div className="form-row">
+        <Field label="Tipe materi">
+          <select name="type" value={form.type} onChange={update}>
+            <option value="ARTICLE">Artikel</option>
+            <option value="VIDEO">Video</option>
+            <option value="FILE">File</option>
+          </select>
+        </Field>
+        <Field label="Durasi (menit)">
+          <input name="durationMinutes" type="number" min="0" value={form.durationMinutes} onChange={update} />
+        </Field>
+      </div>
+      <Field label="Konten">
+        <textarea name="content" rows="5" value={form.content} onChange={update} />
+      </Field>
+      <Field label="URL video">
+        <input name="videoUrl" type="url" value={form.videoUrl} onChange={update} />
+      </Field>
+      <Field label="URL file">
+        <input name="fileUrl" type="url" value={form.fileUrl} onChange={update} />
+      </Field>
+      <div className="header-actions">
+        <button type="button" className="button button-outline" onClick={onCancel}>Batal</button>
+        <button className="button button-primary" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan materi'}</button>
+      </div>
+    </form>
+  </section>;
 }

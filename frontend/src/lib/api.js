@@ -79,6 +79,14 @@ export const API = {
   updateCourse: (id, data) => request('PUT', `/courses/${id}`, data),
   deleteCourse: (id) => request('DELETE', `/courses/${id}`),
   addModule: (courseId, data) => request('POST', `/courses/${courseId}/modules`, data),
+  addLesson: (moduleId, data) =>
+    request('POST', `/courses/modules/${moduleId}/lessons`, data),
+  updateLesson: (lessonId, data) =>
+    request('PUT', `/courses/lessons/${lessonId}`, data),
+  deleteLesson: (lessonId) =>
+    request('DELETE', `/courses/lessons/${lessonId}`),
+  reorderLessons: (moduleId, lessonIds) =>
+    request('PUT', `/courses/modules/${moduleId}/lessons/order`, { lessonIds }),
   uploadThumbnail: (courseId, file) => {
     const body = new FormData();
     body.append('file', file);
